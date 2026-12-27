@@ -26,14 +26,15 @@ numeric_cols = [
     "valorbilhete",
     "diferencatarifa",
 ]
+def parse_brl(series):
+    s = series.astype(str).str.strip()
+    has_both = s.str.contains(".", regex=False) & s.str.contains(",", regex=False)
+    s = s.where(~has_both, s.str.replace(".", "", regex=False))
+    return pd.to_numeric(s.str.replace(",", ".", regex=False), errors="coerce")
+
+
 for col in numeric_cols:
-    df_raw[col] = (
-        df_raw[col]
-        .astype(str)
-        .str.replace(".", "", regex=False)
-        .str.replace(",", ".", regex=False)
-        .astype(float)
-    )
+    df_raw[col] = parse_brl(df_raw[col])
 
 # Codificação numérica de colunas categóricas para uso nos eixos
 df_raw["classetarifarianumerica"] = df_raw["classetarifaria"].astype("category").cat.codes
