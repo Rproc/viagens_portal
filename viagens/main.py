@@ -1,223 +1,207 @@
-import sqlite3 as sql
-from os.path import dirname, join
-from datetime import date, datetime
-import datetime as dt
+import os
+from os.path import abspath, dirname, join
 import numpy as np
-import pandas.io.sql as psql
 import pandas as pd
 from bokeh.io import curdoc
 from bokeh.layouts import column, layout
-from bokeh.models import ColumnDataSource, Div, DateSlider, Select, Slider, TextInput, DateRangeSlider
+from bokeh.models import ColumnDataSource, Div, Select, TextInput
 from bokeh.plotting import figure
-from bokeh.sampledata.movies_data import movie_path
 
-# DATA
-movies = pd.read_csv('/mnt/hdd/Personal/Documentos/MSc/Lawtechs/viagens_portal/data/dadosbrutos3.csv', sep=';')
+BASE_DIR = dirname(abspath(__file__))
+DATA_PATH = os.environ.get(
+    "VIAGENS_CSV_PATH",
+    join(BASE_DIR, "..", "data", "dadosbrutos3.csv"),
+)
 
-# Transform into numeric (float) for the plots
-movies['valormultas']= movies['valormultas'].str.replace(',', '').astype(float)
-movies['valortarifacomercial']= movies['valortarifacomercial'].str.replace(',', '').astype(float)
-movies['valortarifagoverno']= movies['valortarifagoverno'].str.replace(',', '').astype(float)
-movies['valortarifaembarque']= movies['valortarifaembarque'].str.replace(',', '').astype(float)
-movies['valorreembolso']= movies['valorreembolso'].str.replace(',', '').astype(float)
-movies['valorbilhete']= movies['valorbilhete'].str.replace(',', '').astype(float)
-movies['diferencatarifa']= movies['diferencatarifa'].str.replace(',', '').astype(float)
+# Carregamento dos dados
+df_raw = pd.read_csv(DATA_PATH, sep=";")
 
-# Transform clolumns that are not numeric into numeric for plots
-movies['classetarifarianumerica'] = movies['classetarifaria'].astype('category').cat.codes
-movies['companhiaaereanumerica'] = movies['companhiaaerea'].astype('category').cat.codes
-movies['noshownumerico'] = movies['noshow'].astype('category').cat.codes
-movies['remarcadonumerico'] = movies['remarcado'].astype('category').cat.codes
-movies['situacaobilhetenumerico'] = movies['situacaobilhete'].astype('category').cat.codes
-movies['dataembarque'] = pd.to_datetime(movies['dataembarque'], format='%d/%m/%Y')
+# Conversão de colunas monetárias (formato brasileiro) para float
+numeric_cols = [
+    "valormultas",
+    "valortarifacomercial",
+    "valortarifagoverno",
+    "valortarifaembarque",
+    "valorreembolso",
+    "valorbilhete",
+    "diferencatarifa",
+]
+for col in numeric_cols:
+    df_raw[col] = (
+        df_raw[col]
+        .astype(str)
+        .str.replace(".", "", regex=False)
+        .str.replace(",", ".", regex=False)
+        .astype(float)
+    )
 
+# Codificação numérica de colunas categóricas para uso nos eixos
+df_raw["classetarifarianumerica"] = df_raw["classetarifaria"].astype("category").cat.codes
+df_raw["companhiaaereanumerica"] = df_raw["companhiaaerea"].astype("category").cat.codes
+df_raw["noshownumerico"] = df_raw["noshow"].astype("category").cat.codes
+df_raw["remarcadonumerico"] = df_raw["remarcado"].astype("category").cat.codes
+df_raw["situacaobilhetenumerico"] = df_raw["situacaobilhete"].astype("category").cat.codes
+df_raw["dataembarque"] = pd.to_datetime(df_raw["dataembarque"], format="%d/%m/%Y")
 
-viagens = movies[['codigoorgaosuperior', 'nomeorgaosuperior', 'codigoorgaosolicitante', \
-                 'nomeorgaosolicitante', 'dataembarque', 'valortarifacomercial', 'companhiaaerea', \
-                 'classetarifaria', 'noshow',  'remarcado', 'valorreembolso', 'situacaobilhete', \
-                 'classetarifarianumerica', 'companhiaaereanumerica', 'noshownumerico', \
-                 'remarcadonumerico', 'situacaobilhetenumerico']]
-
-l = ['nomeorgaosuperior', 'nomeorgaosolicitante', 'companhiaaerea', 'noshow', 'remarcado', 'situacaobilhete']
-# l = ['situacaobilhete']
-for i in range(0, len(l)):
-    v = viagens[l[i]]
-    v = v.to_list()
-    v1=[]
-
-    for j in range(0, len(v)):
-        a = str(v[j])
-        v1.append(a.strip())
-
-    v2 = np.unique(v1)
-    s = '/mnt/hdd/Personal/Documentos/MSc/Lawtechs/viagens_portal/viagens/'+l[i]+'.txt'
-    f = open(s, 'w')
-    for i in range(0, len(v2)):
-        f.write(str(v2[i]) + ';')
-
-    f.close()
-
-
-axis_map = {
-    "Orgão Superior": "codigoorgaosuperior",
-    "Orgão Solicitante": "codigoorgaosolicitante",
-    "Valor Tarifa (reais)": "valortarifacomercial",
-    "Companhia Aerea": "companhiaaereanumerica",
-    "Classe Tarifaria (numero)": "classetarifarianumerica",
-    "No Show": "noshownumerico",
-    "Remarcado": "remarcadonumerico",
-    "Valor do Reembolso": "valorreembolso",
-    "Situação do Bilhete (numero)": "situacaobilhetenumerico"
-
-}
-
-
-desc = Div(text=open(join(dirname(__file__), "description.html")).read(), sizing_mode="stretch_width")
-
-# Create Input controls
-# min_year = Slider(title="Ano Inicial", start=2017, end=2019, value=2017, step=1)
-# max_year = Slider(title="Ano Final", start=2017, end=2019, value=2019, step=1)
-# min_date = DateSlider(title="Date", value=date(2015, 4, 1), start=date(2015, 4, 1), end=date(2020, 1, 1), step=1)
-# max_date = DateSlider(title="Date", value=date(2020, 1, 16), start=date(2015, 5, 1), end=date(2020, 1, 16), step=1)
-
-# date_range_slider = DateRangeSlider(title="Intervalo de Datas", value=(dt.datetime(2015, 4, 1), dt.datetime(2020, 1, 16)), start=dt.datetime(2015, 4, 1), end=dt.datetime(2020, 1, 16), step=1)
-
-
-nomeorg = Select(title="Nome Orgão", value="All",
-               options=open(join(dirname(__file__), '../viagens/nomeorgaosuperior.txt')).read().split(sep=';'))
-
-aerea = Select(title="Nome Orgão", value="All",
-               options=open(join(dirname(__file__), '../viagens/companhiaaerea.txt')).read().split(sep=';'))
-
-orgsolicitante = Select(title="Orgão Solicitante", value="All",
-               options=open(join(dirname(__file__), '../viagens/nomeorgaosolicitante.txt')).read().split(sep=';'))
-
-noshow = Select(title="NoShow", value="All",
-               options=open(join(dirname(__file__), '../viagens/noshow.txt')).read().split(sep=';'))
-
-remarc = Select(title="Viagem Remarcada", value="All",
-               options=open(join(dirname(__file__), '../viagens/remarcado.txt')).read().split(sep=';'))
-
-bilhete = Select(title="Sitaução do Bilhete", value="All",
-               options=open(join(dirname(__file__), '../viagens/situacaobilhete.txt')).read().split(sep=';'))
-min_date = TextInput(title="Insira Data de Inicio (dia/mes/ano)")
-max_date = TextInput(title="Insira Data de Término (dia/mes/ano)")
-
-# reviews = Slider(title="Minimum number of reviews", value=80, start=10, end=300, step=10)
-# min_year = Slider(title="Year released", start=1940, end=2014, value=1970, step=1)
-# max_year = Slider(title="End Year released", start=1940, end=2014, value=2014, step=1)
-# oscars = Slider(title="Minimum number of Oscar wins", start=0, end=4, value=0, step=1)
-# boxoffice = Slider(title="Dollars at Box Office (millions)", start=0, end=800, value=0, step=1)
-# genre = Select(title="Genre", value="All",
-#                options=open(join(dirname(__file__), 'genres.txt')).read().split())
-# director = TextInput(title="Director name contains")
-# cast = TextInput(title="Cast names contains")
-x_axis = Select(title="X Axis", options=sorted(axis_map.keys()), value="Classe Tarifaria (numero)")
-y_axis = Select(title="Y Axis", options=sorted(axis_map.keys()), value="Valor Tarifa (reais)")
-
-# Create Column Data Source that will be used by the plot
-source = ColumnDataSource(data=dict(x=[], y=[], nomeorgaosuperior=[], year=[], nomeorgaosolicitante=[], classetarifaria=[], valortarifacomercial=[], situacaobilhete=[], companhiaaerea=[]))
-
-TOOLTIPS=[
-    ("Orgão Superior", "@nomeorgaosuperior"),
-    ("Orgão Solicitante", "@nomeorgaosolicitante"),
-    ("Classe Tarifaria", "@classetarifaria"),
-    ("Valor Tarifa", "@valortarifacomercial"),
-    ("Situação do Bilhete", "@situacaobilhete"),
-    ("Companhia Aerea", "@companhiaaerea")
+viagens = df_raw[
+    [
+        "codigoorgaosuperior",
+        "nomeorgaosuperior",
+        "codigoorgaosolicitante",
+        "nomeorgaosolicitante",
+        "dataembarque",
+        "valortarifacomercial",
+        "companhiaaerea",
+        "classetarifaria",
+        "noshow",
+        "remarcado",
+        "valorreembolso",
+        "situacaobilhete",
+        "classetarifarianumerica",
+        "companhiaaereanumerica",
+        "noshownumerico",
+        "remarcadonumerico",
+        "situacaobilhetenumerico",
+    ]
 ]
 
-p = figure(plot_height=600, plot_width=700, title="", toolbar_location=None, tooltips=TOOLTIPS, sizing_mode="scale_both", tools='wheel_zoom')
+
+def load_options(filename):
+    path = join(BASE_DIR, filename)
+    with open(path, encoding="utf-8") as f:
+        items = [item.strip() for item in f.read().split(";") if item.strip()]
+    return ["All"] + [item for item in items if item != "All"]
+
+
+def write_options(filename, series):
+    values = np.unique([str(v).strip() for v in series.to_list()])
+    path = join(BASE_DIR, filename)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(";".join(str(v) for v in values) + ";")
+    return ["All"] + [str(v) for v in values if str(v) and str(v) != "All"]
+
+
+# Atualiza arquivos auxiliares de opções com base no CSV carregado
+filter_cols = [
+    "nomeorgaosuperior",
+    "nomeorgaosolicitante",
+    "companhiaaerea",
+    "noshow",
+    "remarcado",
+    "situacaobilhete",
+]
+for col in filter_cols:
+    write_options(f"{col}.txt", viagens[col])
+
+axis_map = {
+    "Órgão Superior": "codigoorgaosuperior",
+    "Órgão Solicitante": "codigoorgaosolicitante",
+    "Valor Tarifa (reais)": "valortarifacomercial",
+    "Companhia Aérea": "companhiaaereanumerica",
+    "Classe Tarifária (número)": "classetarifarianumerica",
+    "No-Show": "noshownumerico",
+    "Remarcado": "remarcadonumerico",
+    "Valor do Reembolso": "valorreembolso",
+    "Situação do Bilhete (número)": "situacaobilhetenumerico",
+}
+
+with open(join(BASE_DIR, "description.html"), encoding="utf-8") as f:
+    desc = Div(text=f.read(), sizing_mode="stretch_width")
+
+# Controles de filtro
+nomeorg = Select(title="Órgão Superior", value="All", options=load_options("nomeorgaosuperior.txt"))
+aerea = Select(title="Companhia Aérea", value="All", options=load_options("companhiaaerea.txt"))
+orgsolicitante = Select(title="Órgão Solicitante", value="All", options=load_options("nomeorgaosolicitante.txt"))
+noshow = Select(title="No-Show", value="All", options=load_options("noshow.txt"))
+remarc = Select(title="Viagem Remarcada", value="All", options=load_options("remarcado.txt"))
+bilhete = Select(title="Situação do Bilhete", value="All", options=load_options("situacaobilhete.txt"))
+min_date = TextInput(title="Data de Início (dia/mês/ano)")
+max_date = TextInput(title="Data de Término (dia/mês/ano)")
+
+x_axis = Select(title="Eixo X", options=sorted(axis_map.keys()), value="Classe Tarifária (número)")
+y_axis = Select(title="Eixo Y", options=sorted(axis_map.keys()), value="Valor Tarifa (reais)")
+
+source = ColumnDataSource(
+    data=dict(
+        x=[],
+        y=[],
+        nomeorgaosuperior=[],
+        year=[],
+        nomeorgaosolicitante=[],
+        classetarifaria=[],
+        valortarifacomercial=[],
+        situacaobilhete=[],
+        companhiaaerea=[],
+    )
+)
+
+TOOLTIPS = [
+    ("Órgão Superior", "@nomeorgaosuperior"),
+    ("Órgão Solicitante", "@nomeorgaosolicitante"),
+    ("Classe Tarifária", "@classetarifaria"),
+    ("Valor Tarifa", "@valortarifacomercial"),
+    ("Situação do Bilhete", "@situacaobilhete"),
+    ("Companhia Aérea", "@companhiaaerea"),
+]
+
+p = figure(
+    plot_height=600,
+    plot_width=700,
+    title="",
+    toolbar_location=None,
+    tooltips=TOOLTIPS,
+    sizing_mode="scale_both",
+    tools="wheel_zoom",
+)
 p.circle(x="x", y="y", source=source, size=7, line_color=None)
 
-def createListSolicitante(selected):
 
-    # df1 = viagens[viagens.nomeorgaosuperior==nomeorg_val]
-    # print(df1)
-    f = open('/mnt/hdd/Personal/Documentos/MSc/Lawtechs/viagens_portal/viagens/nomeorgaosolicitante.txt', 'r+')
-    f.truncate(0)
-    f.close()
-    # print('Org', nomeorg_val)
-    # print('select:', selected)
+def update_solicitantes(selected):
+    orgsolicitante.options = write_options(
+        "nomeorgaosolicitante.txt", selected["nomeorgaosolicitante"]
+    )
 
-    v = selected['nomeorgaosolicitante']
 
-    v = v.to_list()
-    # print(v)
-
-    v1=[]
-
-    for j in range(0, len(v)):
-        a = str(v[j])
-        v1.append(a.strip())
-
-    v2 = np.unique(v1)
-    print(v2)
-    s = '/mnt/hdd/Personal/Documentos/MSc/Lawtechs/viagens_portal/viagens/nomeorgaosolicitante'+'.txt'
-    f = open(s, 'w')
-    for i in range(0, len(v2)):
-        f.write(str(v2[i]) + ';')
-
-    f.close()
-    orgsolicitante.options=open(join(dirname(__file__), '/mnt/hdd/Personal/Documentos/MSc/Lawtechs/viagens_portal/viagens/nomeorgaosolicitante.txt')).read().split(sep=';')
-    # return selected
-
-def select_movies():
+def select_viagens():
     nomeorg_val = nomeorg.value
     aerea_val = aerea.value
     orgsolicitante_val = orgsolicitante.value
     noshow_val = noshow.value
     remarc_val = remarc.value
     bilhete_val = bilhete.value
-    d1 = min_date.value.strip()
-    d2 = max_date.value.strip()
-    # min_date = date_range_slider.value
-    # max_date = date_range_slider.value[1].value_as_datetime
+    d1 = min_date.value.strip() or "01/04/2015"
+    d2 = max_date.value.strip() or "16/01/2020"
 
-    if not d1:
-        d1 = '01/04/2015'
-
-    if not d2:
-        d2 = '16/1/2020'
-
-    date_min = datetime.strptime(d1, '%d/%m/%Y').date()
-    date_max = datetime.strptime(d2, '%d/%m/%Y').date()
-
-    print(date_min, date_max)
+    date_min = pd.to_datetime(d1, format="%d/%m/%Y")
+    date_max = pd.to_datetime(d2, format="%d/%m/%Y")
 
     selected = viagens[
-        # (movies.Reviews >= reviews.value) &
-        # (movies.BoxOffice >= (boxoffice.value * 1e6)) &
-        (viagens.dataembarque >= date_min) &
-        (viagens.dataembarque <= date_max)
-        # (movies.Oscars >= oscars.value)
+        (viagens.dataembarque >= date_min) & (viagens.dataembarque <= date_max)
     ]
-    if (nomeorg_val != "All"):
-        selected = selected[selected.nomeorgaosuperior.str.contains(nomeorg_val)==True]
-        createListSolicitante(selected)
-    if (aerea_val != "All"):
-        selected = selected[selected.companhiaaerea.str.contains(aerea_val)==True]
-    if (orgsolicitante_val != "All"):
-        selected = selected[selected.nomeorgaosolicitante.str.contains(orgsolicitante_val)==True]
-    if (noshow_val != "All"):
-        selected = selected[selected.noshow.str.contains(noshow_val)==True]
-    if (remarc_val != "All"):
-        selected = selected[selected.remarcado.str.contains(remarc_val)==True]
-    if (bilhete_val != "All"):
-        selected = selected[selected.situacaobilhete.str.contains(bilhete_val)==True]
+    if nomeorg_val != "All":
+        selected = selected[selected.nomeorgaosuperior.str.contains(nomeorg_val, regex=False, na=False)]
+        update_solicitantes(selected)
+    if aerea_val != "All":
+        selected = selected[selected.companhiaaerea.str.contains(aerea_val, regex=False, na=False)]
+    if orgsolicitante_val != "All":
+        selected = selected[selected.nomeorgaosolicitante.str.contains(orgsolicitante_val, regex=False, na=False)]
+    if noshow_val != "All":
+        selected = selected[selected.noshow.str.contains(noshow_val, regex=False, na=False)]
+    if remarc_val != "All":
+        selected = selected[selected.remarcado.str.contains(remarc_val, regex=False, na=False)]
+    if bilhete_val != "All":
+        selected = selected[selected.situacaobilhete.str.contains(bilhete_val, regex=False, na=False)]
     return selected
 
 
 def update():
-    df = select_movies()
+    df = select_viagens()
     x_name = axis_map[x_axis.value]
     y_name = axis_map[y_axis.value]
 
     p.xaxis.axis_label = x_axis.value
     p.yaxis.axis_label = y_axis.value
-    p.title.text = "%d viagens selected" % len(df)
-    # source = ColumnDataSource(data=dict(x=[], y=[],
-    # nomeorgaosuperior=[], year=[], nomeorgaosolicitante=[], classetarifaria=[], valortarifacomercial=[]))
+    p.title.text = f"{len(df)} viagens selecionadas"
 
     source.data = dict(
         x=df[x_name],
@@ -227,23 +211,26 @@ def update():
         nomeorgaosolicitante=df["nomeorgaosolicitante"],
         classetarifaria=df["classetarifaria"],
         valortarifacomercial=df["valortarifacomercial"],
-        situacaobilhete=df['situacaobilhete'],
-        companhiaaerea=df['companhiaaerea']
-
+        situacaobilhete=df["situacaobilhete"],
+        companhiaaerea=df["companhiaaerea"],
     )
+
 
 controls = [nomeorg, aerea, min_date, max_date, orgsolicitante, noshow, remarc, bilhete, x_axis, y_axis]
 for control in controls:
-    control.on_change('value', lambda attr, old, new: update())
+    control.on_change("value", lambda attr, old, new: update())
 
 inputs = column(*controls, width=320, height=1000)
 inputs.sizing_mode = "fixed"
-l = layout([
-    [desc],
-    [inputs, p],
-], sizing_mode="scale_both")
+l = layout(
+    [
+        [desc],
+        [inputs, p],
+    ],
+    sizing_mode="scale_both",
+)
 
-update()  # initial load of the data
+update()
 
 curdoc().add_root(l)
 curdoc().title = "Viagens a Serviço do Governo"
